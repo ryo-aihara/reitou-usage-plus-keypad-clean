@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>冷凍蓄冷材 使用管理 PLUS（KEYPAD + CLEAN）</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <style>
+    body { font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif; margin:0; padding:16px; background:#f5f5f5;}
+    h1 { font-size:18px; margin-bottom:10px; }
+    .card { background:#fff; border-radius:8px; padding:12px; margin-bottom:12px; box-shadow:0 1px 3px rgba(0,0,0,0.1);}
+    label { font-size:13px; margin-top:8px; display:block; }
+    input,button { width:100%; padding:8px; font-size:14px; margin-top:4px; border-radius:6px; border:1px solid #ccc; box-sizing:border-box;}
+    button.primary { background:#007bff; color:#fff; border:none; }
+    button.secondary { background:#e0e0e0; border:none; }
+    button.danger { background:#dc3545; color:#fff; border:none; font-size:11px; padding:4px; }
+    button:disabled { opacity:0.5; }
+    .row { display:flex; gap:6px; }
+    .row > div { flex:1; }
+    .unit-row { display:flex; font-size:11px; color:#666; text-align:center; }
+    .unit-row > div { flex:1; }
+    .summary { background:#f8f9fa; border:1px solid #ddd; border-radius:6px; padding:8px; font-size:13px; margin-top:10px;}
+    .summary-line,.summary-carry,.summary-total { display:flex; justify-content:space-between; margin-top:4px; }
+    .summary-total { background:#fff3cd; padding:6px; border-radius:6px; font-weight:bold; color:#856404; }
+    .summary-carry { font-weight:bold; color:#444; }
+    table { width:100%; border-collapse:collapse; font-size:12px; min-width:820px; }
+    th,td { border-bottom:1px solid #eee; padding:4px; text-align:right; white-space:nowrap; }
+    th:first-child,td:first-child { text-align:left; }
+    .today-row { background:#fff9d9; }
+    .total-col { font-weight:bold; color:#cc7a00; }
+  </style>
+</head>
+<body>
+
+<h1>冷凍蓄冷材 使用管理 PLUS（KEYPAD + CLEAN）</h1>
+
+<div class="card">
+  <label>日付</label>
+  <input type="date" id="dateInput">
+  <button id="todayBtn" class="secondary">今日</button>
+
+  <label>出庫</label>
+  <div class="row">
+    <div><input type="tel" inputmode="numeric" id="shipD"></div>
+    <div><input type="tel" inputmode="numeric" id="shipC"></div>
+    <div><input type="tel" inputmode="numeric" id="shipS"></div>
+  </div>
+  <div class="unit-row"><div>台</div><div>C</div><div>枚</div></div>
+
+  <label>前半</label>
+  <div class="row">
+    <div><input type="tel" inputmode="numeric" id="fD"></div>
+    <div><input type="tel" inputmode="numeric" id="fC"></div>
+    <div><input type="tel" inputmode="numeric" id="fS"></div>
+  </div>
+
+  <label>後半</label>
+  <div class="row">
+    <div><input type="tel" inputmode="numeric" id="sD"></div>
+    <div><input type="tel" inputmode="numeric" id="sC"></div>
+    <div><input type="tel" inputmode="numeric" id="sS"></div>
+  </div>
+
+  <label>残</label>
+  <div class="row">
+    <div><input type="tel" inputmode="numeric" id="rD"></div>
+    <div><input type="tel" inputmode="numeric" id="rC"></div>
+    <div><input type="tel" inputmode="numeric" id="rS"></div>
+  </div>
+
+  <button id="calcBtn" class="secondary">計算だけする</button>
+  <button id="saveBtn" class="primary">保存</button>
+
+  <div id="summary" class="summary"></div>
+</div>
+
+<div class="card">
+  <h2 style="font-size:15px;">履歴（最新10件）</h2>
+  <div style="overflow-x:auto;">
+    <table>
+      <thead>
+        <tr>
+          <th>日付</th><th>出庫</th><th>前半</th><th>後半</th><th>残</th>
+          <th>持ち出し</th><th>総使用</th><th>削除</th>
+        </tr>
+      </thead>
+      <tbody id="history"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+const S_PER_D=480,S_PER_C=20,KEY="reitou-usage-plus-keypad-clean-v1",MAX=10;
+const $=i=>document.getElementById(i);
+const shipD=$("shipD"),shipC=$("shipC"),shipS=$("shipS");
+const fD=$("fD"),fC=$("fC"),fS=$("fS");
+const sD=$("sD"),sC=$("sC"),sS=$("sS");
+const rD=$("rD"),rC=$("rC"),rS=$("rS");
+const dateInput=$("dateInput"),todayBtn=$("todayBtn");
+const summary=$("summary"),history=$("history");
+
+const todayStr=()=>new Date().toISOString().slice(0,10);
+const toSheets=(d,c,s)=>(+d||0)*S_PER_D+(+c||0)*S_PER_C+(+s||0);
+const fromSheets=n=>{let t=n,d=Math.floor(t/S_PER_D);t%=S_PER_D;let c=Math.floor(t/S_PER_C);return{d,c,s:t%S_PER_C};}
+
+function calc(){
+  const ship=toSheets(shipD.value,shipC.value,shipS.value);
+  const f=toSheets(fD.value,fC.value,fS.value);
+  const s=toSheets(sD.value,sC.value,sS.value);
+  const r=toSheets(rD.value,rC.value,rS.value);
+  return{date:dateInput.value,ship,f,s,r,use:ship-r,carry:ship-f-s-r};
+}
+
+function render(){
+  const v=calc(),u=fromSheets(v.use),c=fromSheets(v.carry);
+  summary.innerHTML=`
+  <div>持ち出し：${c.d}台${c.c}C${c.s}枚（${v.carry}枚）</div>
+  <div style="margin-top:6px;font-weight:bold;">総使用：${u.d}台${u.c}C${u.s}枚（${v.use}枚）</div>`;
+}
+
+function load(){return JSON.parse(localStorage.getItem(KEY)||"[]");}
+function save(){let l=load().filter(x=>x.date!==dateInput.value);l.push(calc());l.sort((a,b)=>a.date.localeCompare(b.date));while(l.length>MAX)l.shift();localStorage.setItem(KEY,JSON.stringify(l));renderHistory();}
+function del(i){let l=load();l.splice(i,1);localStorage.setItem(KEY,JSON.stringify(l));renderHistory();}
+
+function renderHistory(){
+  const list=load();history.innerHTML="";const today=todayStr();
+  list.forEach((x,i)=>{
+    const u=fromSheets(x.use),c=fromSheets(x.carry);
+    const tr=document.createElement("tr");
+    if(x.date===today)tr.className="today-row";
+    tr.innerHTML=`
+      <td>${x.date}</td><td>${x.ship}</td><td>${x.f}</td><td>${x.s}</td><td>${x.r}</td>
+      <td>${c.d}台${c.c}C</td><td class="total-col">${u.d}台${u.c}C</td>
+      <td><button class="danger" onclick="del(${i})">削除</button></td>`;
+    history.appendChild(tr);
+  });
+}
+
+$("calcBtn").onclick=render;
+$("saveBtn").onclick=()=>{render();save();}
+todayBtn.onclick=()=>dateInput.value=todayStr();
+
+dateInput.value=todayStr();
+renderHistory();
+</script>
+</body>
+</html>
